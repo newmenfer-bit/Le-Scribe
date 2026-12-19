@@ -1,0 +1,54 @@
+name: Le Scribe
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Publier la dernière patch note pour tester le webhook"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: le-scribe
+  cancel-in-progress: false
+
+jobs:
+  veille:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - name: Vérifier les patch notes
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DEEPL_API_KEY: ${{ secrets.DEEPL_API_KEY }}
+          INCLUDE_PTU: ${{ vars.INCLUDE_PTU || 'false' }}
+          SCRIBE_AVATAR_URL: ${{ vars.SCRIBE_AVATAR_URL }}
+        run: |
+          if [ "${{ inputs.test }}" = "true" ]; then
+            python le_scribe.py --test
+          else
+            python le_scribe.py
+          fi
+
+      - name: Sauvegarder la mémoire du Scribe
+        run: |
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            git config user.name "Le Scribe"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add state.json
+            git commit -m "Le Scribe : sujets vus mis à jour"
+            git push
+          fi
